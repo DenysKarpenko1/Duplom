@@ -12,6 +12,7 @@ from ..assessment import evaluate_combined, scenario_impact, scenario_measures, 
 from ..core import attack_tree as at
 from ..core.combined import Measure, assess, matrix_residual
 from ..core.comparison import LEVEL_ORDER, ModelScores, compare
+from ..core.sensitivity import ScenarioInput, analyze
 from ..database import get_db
 from ..risk_core import matrix_probability, risk_level, risk_score
 
@@ -120,3 +121,20 @@ def _measure_effects(db: Session, trees: dict) -> list[dict]:
             "combined_per_10k": round(d_combined / cost * 10000, 3) if cost else None,
         })
     return effects
+
+
+@router.get("/sensitivity")
+def sensitivity(spread: float = Query(0.2, gt=0, lt=1), runs: int = Query(200, ge=10, le=2000),
+                seed: int = Query(2026), delta: float = Query(0.1, gt=0, lt=0.5),
+                variants: bool = Query(True), db: Session = Depends(get_db)):
+    """Аналіз чутливості комбінованого методу до ймовірностей кроків атаки, ефективності
+    заходів захисту та параметрів нечіткої моделі (обчислюється «наживо», нічого не записує)."""
+    inputs = []
+    for s in db.scalars(select(models.RiskScenario).order_by(models.RiskScenario.id)):
+        p, i, _ = _matrix_inputs(s)
+        tree, _ = tree_from_db(s)
+        inputs.append(ScenarioInput(
+            id=s.id, name=f"{s.asset.name}: {s.threat.name}", tree=tree,
+            impact=scenario_impact(s), measures=scenario_measures(s),
+            matrix_probability=p, matrix_impact=i))
+    return analyze(inputs, spread=spread, runs=runs, seed=seed, delta=delta, variants=variants)

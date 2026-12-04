@@ -85,22 +85,40 @@ def _risk_curve(level: NistLevel) -> np.ndarray:
 
 
 RISK_CURVES = {lvl: _risk_curve(lvl) for lvl in LEVELS}
+LIKELIHOOD_CURVES = {lvl: fuzz.trapmf(X_LIKELIHOOD, prm) for lvl, prm in LIKELIHOOD_MF.items()}
+IMPACT_CURVES = {lvl: fuzz.trimf(X_IMPACT, prm) for lvl, prm in IMPACT_MF.items()}
+
+
+def centroid(x: np.ndarray, mu: np.ndarray) -> float:
+    """Центр ваги кусково-лінійної функції належності (точний, векторизований).
+
+    Збігається з skfuzzy.defuzz(..., "centroid"): кожен відрізок сітки — трапеція
+    з площею dx·(y1 + y2)/2 і центром ваги x1 + dx·(y1 + 2·y2) / (3·(y1 + y2)).
+    """
+    dx = np.diff(x)
+    y1, y2 = mu[:-1], mu[1:]
+    s = y1 + y2
+    area = 0.5 * dx * s
+    with np.errstate(invalid="ignore", divide="ignore"):
+        moment = np.where(s > 0, x[:-1] + dx * (y1 + 2.0 * y2) / (3.0 * s), 0.0)
+    total = area.sum()
+    return float((moment * area).sum() / max(total, np.finfo(float).eps))
 
 
 def likelihood_membership(p: float) -> dict[NistLevel, float]:
     """Ступені належності ймовірності p до термів VL..VH."""
     if not 0.0 <= p <= 1.0:
         raise ValueError("Ймовірність має лежати в [0, 1]")
-    return {lvl: float(fuzz.interp_membership(X_LIKELIHOOD, fuzz.trapmf(X_LIKELIHOOD, prm), p))
-            for lvl, prm in LIKELIHOOD_MF.items()}
+    return {lvl: float(np.interp(p, X_LIKELIHOOD, curve))
+            for lvl, curve in LIKELIHOOD_CURVES.items()}
 
 
 def impact_membership(impact: float) -> dict[NistLevel, float]:
     """Ступені належності рівня впливу (1..5, можна дробовий) до термів VL..VH."""
     if not 1.0 <= impact <= 5.0:
         raise ValueError("Вплив має лежати в [1, 5]")
-    return {lvl: float(fuzz.interp_membership(X_IMPACT, fuzz.trimf(X_IMPACT, prm), impact))
-            for lvl, prm in IMPACT_MF.items()}
+    return {lvl: float(np.interp(impact, X_IMPACT, curve))
+            for lvl, curve in IMPACT_CURVES.items()}
 
 
 @dataclass
@@ -131,7 +149,7 @@ def infer(likelihood: float, impact: float) -> FuzzyResult:
     for lvl, act in activations.items():
         if act > 0:
             aggregated = np.fmax(aggregated, act * RISK_CURVES[lvl])  # імплікація Ларсена
-    score = float(fuzz.defuzz(X_RISK, aggregated, "centroid"))
+    score = centroid(X_RISK, aggregated)
     dominant = max(LEVELS, key=lambda lvl: (activations[lvl], lvl))
     return FuzzyResult(score=round(score, 2), nist_level=dominant, activations=activations,
                        likelihood_memberships=mu_l, impact_memberships=mu_i, fired_rules=fired)

@@ -199,3 +199,10 @@ def test_enterprise_seed_and_comparison(session_factory, monkeypatch, client):
     assert len(data["measures"]) == summary["measures"]
     # комбінований метод розрізняє сценарії краще за матрицю (менше однакових балів)
     assert data["summary"]["combined"]["tie_ratio"] < data["summary"]["matrix"]["tie_ratio"]
+
+    sens = client.get("/api/experiments/sensitivity", params={"runs": 20}).json()
+    assert sens["scenarios"] == summary["scenarios"]
+    assert len(sens["oat"]["leaves"]) == 7 and len(sens["monte_carlo"]["scenarios"]) == summary["scenarios"]
+    base = next(v for v in sens["variants"] if v["key"] == "base")
+    assert base["violations"] == 0 and base["nodes_exact"]
+    assert client.get("/api/experiments/sensitivity", params={"spread": 2}).status_code == 422

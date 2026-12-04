@@ -5,6 +5,7 @@ const links = [
   { to: '/scenarios', label: 'Сценарії ризику' },
   { to: '/catalog', label: 'Довідники' },
   { to: '/comparison', label: 'Порівняння моделей' },
+  { to: '/sensitivity', label: 'Аналіз чутливості' },
   { to: '/methodology', label: 'Методика' },
   { to: '/data', label: 'Швидке введення' },
 ]
